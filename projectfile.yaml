@@ -100,11 +100,27 @@ org:
             name: http
             path: /i2pseeds.su3
             protocol: tcp
+            speaks: http
     conventions:
       fragments:
         parents:
           - url: ssh://git@kiota.ch/b19/ubuntu.git
     status: maintained
+    deploy:
+      default:
+        reseed:
+          runs: i2p-reseed
+          shape: singleton
+          size: small
+          keeps:
+            keys:
+              at: /app/data
+              worth: irreplaceable
+          offers:
+            web:
+              port: http
+              to: everyone
+              at: ${domain}
 repositories:
   - role: mirror
     type: git
