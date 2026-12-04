@@ -20,7 +20,7 @@ I2P reseed server ([go-i2p/reseed-tools](https://github.com/go-i2p/reseed-tools)
 
 ## Keys (bootstrap.d)
 
-`100-generate-keys.sh` generates the SU3 signing key on FIRST boot only (`reseed-tools keygen`, RSA-4096, takes ~1 min), under a `flock` lock so two containers sharing the volume cannot race. Existing keys are never overwritten. All key material (`<signer>_at_<host>.pem/.crt/.rl`) lands in `F5M_I2P_RESEED_KEYS_DIR`; publish the `.crt` when registering the reseed server with zzz. The entrypoint passes `--key` explicitly, so CWD is irrelevant. `F5M_I2P_RESEED_SIGNER` empty → startup aborts with a clear log (upstream refuses empty/placeholder signers anyway).
+`100-generate-keys.sh` generates the SU3 signing key on FIRST boot only (`reseed-tools keygen`, RSA-4096, takes ~1 min), under a `flock` lock so two containers sharing the volume cannot race. Existing keys are never overwritten. All key material (`<signer>_at_<host>.pem/.crt/.rl`) lands in `F5M_I2P_RESEED_KEYS_DIR`; publish the `.crt` when registering the reseed server with zzz. The entrypoint passes `--key` explicitly and starts `reseed reseed` from the same directory, because upstream writes its unpacked homepage (`content/`) and the `<tlsHost>.crt`/`.pem` defaults relative to its working directory; from `/app` they would land in the image layer, which a read-only root refuses. `F5M_I2P_RESEED_SIGNER` empty → startup aborts with a clear log (upstream refuses empty/placeholder signers anyway).
 
 ## Ports
 

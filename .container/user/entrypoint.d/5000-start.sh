@@ -51,6 +51,8 @@
     # shellcheck disable=SC2206
     [ -n "${F5M_I2P_RESEED_ARGS}" ]       && args+=(${F5M_I2P_RESEED_ARGS})
 
+    # reseed-tools writes content/ and <tlsHost>.crt/.pem relative to its working dir, the one keygen ran in
+    cd "${KEYS_DIR}" || exit 1
     b19-exec --     \
       reseed-tools reseed "${args[@]}"
   fi
