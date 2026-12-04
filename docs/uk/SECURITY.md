@@ -146,7 +146,7 @@ F5M / I2P Reseed наразі не має програми винагород з
 | [GO-2026-6617](https://pkg.go.dev/vuln/GO-2026-6617) | blocked by upstream |
 | [GO-2026-6629](https://pkg.go.dev/vuln/GO-2026-6629) | blocked by upstream |
 | [GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860) | blocked by upstream |
-| [KSV-0021](https://osv.dev/vulnerability/KSV-0021) | by design, generated charts run in group 0 so b19 images start under any uid |
-| [KSV-0116](https://osv.dev/vulnerability/KSV-0116) | by design, generated charts run in group 0 so b19 images start under any uid |
+| [KSV-0021](https://avd.aquasec.com/misconfig/ksv-0021) | by design, generated charts run in group 0 so b19 images start under any uid |
+| [KSV-0116](https://avd.aquasec.com/misconfig/ksv-0116) | by design, generated charts run in group 0 so b19 images start under any uid |
 
 <!-- textlint-enable -->
