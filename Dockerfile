@@ -90,8 +90,8 @@ USER 0
 
 WORKDIR ${B19_HOME}
 
-COPY    --chown=${B19_UID}:${B19_GID}                           .container/base/    /
-COPY    --chown=${B19_UID}:${B19_GID} --from=f5m-go-builder     /export             /
+COPY                           .container/base/    /
+COPY --from=f5m-go-builder     /export             /
 
 RUN     --mount=type=cache,id=apt-cache-${B19_UBUNTU_SERIES}-${TARGETARCH},target=/var/cache/apt,sharing=shared     \
     --mount=type=cache,id=apt-lists-${B19_UBUNTU_SERIES}-${TARGETARCH},target=/var/lib/apt,sharing=shared       \
@@ -103,7 +103,14 @@ RUN     --mount=type=cache,id=apt-cache-${B19_UBUNTU_SERIES}-${TARGETARCH},targe
 # hadolint ignore=DL3066 # B19_UID comes from the root
 USER ${B19_UID}
 
-COPY --chown=${B19_UID}:${B19_GID} .container/user/ /
+COPY --chown=${B19_UID}:${B19_GID} .container/user/app/ /app/
+COPY .container/user/bootstrap.d/ /bootstrap.d/
+COPY .container/user/build.d/ /build.d/
+COPY .container/user/command.d/ /command.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/user/deps/ /deps/
+COPY .container/user/entrypoint.d/ /entrypoint.d/
+COPY .container/user/healthcheck.d/ /healthcheck.d/
+COPY --chown=${B19_UID}:${B19_GID} .container/user/test.d/ /test.d/
 
 ARG M6E_VERSION
 RUN --mount=type=bind,from=fetch,source=.,target=/fetch                                             \
