@@ -18,6 +18,7 @@ concurrency:
 env:
   M6E_TAG: ${{ vars.BASE_IMAGE_DEFAULT_VERSION || 'latest' }}
   M6E_RUN_SCOPE: ${{ github.run_id }}-${{ github.run_attempt }}
+  F5M_I2P_IMAGE: ${{ vars.F5M_I2P_IMAGE || format('{0}/f5m/i2p:{1}', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch', vars.BASE_IMAGE_DEFAULT_VERSION || 'latest') }}
   PF_CLI_IMAGE: ${{ vars.PF_CLI_IMAGE || format('{0}/projectfile/cli:{1}', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch', vars.BASE_IMAGE_DEFAULT_VERSION || 'latest') }}
 jobs:
   audited:
@@ -26,7 +27,7 @@ jobs:
     if: ${{ always() && ((github.event_name == 'workflow_dispatch') || (github.event_name == 'schedule')) }}
     steps:
       - name: audited verdict
-        uses: projectfile/actions/event@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/event@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           goal: audited
           needs: |-
@@ -47,7 +48,7 @@ jobs:
           persist-credentials: false
       - name: grype-scan-registry
         if: (!cancelled()) && vars.CI_SKIP_IMAGE_IS_AUDITED != 'true' && vars.CI_SKIP_GRYPE_SCAN_REGISTRY != 'true'
-        uses: projectfile/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
           version: ${{ env.M6E_TAG }}
@@ -59,7 +60,7 @@ jobs:
           mounts: /app/data/ci-cache/grype-db:/app/.cache/grype:rw
       - name: trivy-scan-registry
         if: (!cancelled()) && vars.CI_SKIP_IMAGE_IS_AUDITED != 'true' && vars.CI_SKIP_TRIVY_SCAN_REGISTRY != 'true'
-        uses: projectfile/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
           version: ${{ env.M6E_TAG }}
@@ -89,26 +90,25 @@ jobs:
           persist-credentials: false
       - name: disk-preflight
         if: vars.CI_SKIP_RUNNER_IS_READY != 'true' && vars.CI_SKIP_DISK_PREFLIGHT != 'true'
-        uses: projectfile/actions/preflight@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/preflight@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           check: disk
           env: |-
             PREFLIGHT_MIN_FREE_GIB=10
       - name: hosts-preflight
         if: vars.CI_SKIP_RUNNER_IS_READY != 'true' && vars.CI_SKIP_HOSTS_PREFLIGHT != 'true'
-        uses: projectfile/actions/preflight@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/preflight@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           check: hosts
           env: |-
             PREFLIGHT_HOSTS=${{ vars.M6E_APT_CACHE_HOST }}:${{ vars.M6E_APT_CACHE_PORT }}:3142 ${{ vars.M6E_NEAR_CACHE_HOST }}:${{ vars.M6E_NEAR_CACHE_PORT }}:443
       - name: images-preflight
         if: vars.CI_SKIP_RUNNER_IS_READY != 'true' && vars.CI_SKIP_IMAGES_PREFLIGHT != 'true'
-        uses: projectfile/actions/preflight@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/preflight@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           check: images
           images: |-
             ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }} ${{ env.M6E_TAG }} auto-cosign,auto-grype,auto-trivy -
-            ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }} ${{ env.M6E_TAG }} auto-clamav -
   signing-is-ready:
     runs-on: docker
     if: (startsWith(github.ref, 'refs/heads/')) || (startsWith(github.ref, 'refs/tags/'))
@@ -122,10 +122,10 @@ jobs:
           persist-credentials: false
       - name: cosign-key-file-preflight
         if: vars.CI_SKIP_SIGNING_IS_READY != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_PREFLIGHT != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-preflight
         if: vars.CI_SKIP_SIGNING_IS_READY != 'true' && vars.CI_SKIP_COSIGN_PREFLIGHT != 'true'
-        uses: projectfile/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
           version: ${{ env.M6E_TAG }}
@@ -143,19 +143,9 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: clamav-scan-source
-        if: vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
-        uses: projectfile/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
-        with:
-          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
-          version: ${{ env.M6E_TAG }}
-          run: auto-clamav fs
-          env: |-
-            M6E_SHARED_CACHE=Y
-          mounts: /app/data/ci-cache/clamav-db:/app/.cache/clamav:rw
       - name: grype-scan-source
         if: (!cancelled()) && vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_SOURCE != 'true'
-        uses: projectfile/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
           version: ${{ env.M6E_TAG }}
@@ -166,7 +156,7 @@ jobs:
           mounts: /app/data/ci-cache/grype-db:/app/.cache/grype:rw
       - name: trivy-scan-source
         if: (!cancelled()) && vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_TRIVY_SCAN_SOURCE != 'true'
-        uses: projectfile/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'kiota.ch') }}
           version: ${{ env.M6E_TAG }}

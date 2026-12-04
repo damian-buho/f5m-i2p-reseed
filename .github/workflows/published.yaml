@@ -58,8 +58,56 @@ concurrency:
 env:
   M6E_TAG: ${{ vars.BASE_IMAGE_DEFAULT_VERSION || 'latest' }}
   M6E_RUN_SCOPE: ${{ github.run_id }}-${{ github.run_attempt }}
+  F5M_I2P_IMAGE: ${{ vars.F5M_I2P_IMAGE || format('{0}/f5m/i2p:{1}', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho', vars.BASE_IMAGE_DEFAULT_VERSION || 'latest') }}
   PF_CLI_IMAGE: ${{ vars.PF_CLI_IMAGE || format('{0}/cli:{1}', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/projectfile-org', vars.BASE_IMAGE_DEFAULT_VERSION || 'latest') }}
 jobs:
+  chart-passes-lint:
+    runs-on: ubuntu-26.04
+    needs: ["release-tag", "runner-is-ready", "signing-is-ready"]
+    if: ${{ !cancelled() && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && (needs.signing-is-ready.result == 'success' || (needs.signing-is-ready.result == 'skipped' && !((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')))) && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)) }}
+    env:
+      KUBERNETES_VERSION: 1.36.6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: stamp kubeconform
+        id: stamp-kubeconform
+        if: vars.CI_SKIP_CHART_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_HELM_LINT != 'true'
+        run: echo "stamp=$(( $(date -u +%s) / 28800 ))" >> "$GITHUB_OUTPUT"
+      - name: restore kubeconform
+        id: restore-kubeconform
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: vars.CI_SKIP_CHART_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_HELM_LINT != 'true'
+        with:
+          path: ${{ runner.temp }}/ci-cache/kubeconform
+          key: ci-cache-kubeconform-${{ steps.stamp-kubeconform.outputs.stamp }}
+          restore-keys: |
+            ci-cache-kubeconform-
+      - name: auto-helm-lint
+        if: vars.CI_SKIP_CHART_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_HELM_LINT != 'true'
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
+        with:
+          image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
+          version: ${{ env.M6E_TAG }}
+          run: auto-helm-lint
+          env: |-
+            KUBERNETES_VERSION=1.36.6
+          mounts: ${{ runner.temp }}/ci-cache/kubeconform:/app/.cache/kubeconform:rw
+      - name: save kubeconform
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: (vars.CI_SKIP_CHART_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_HELM_LINT != 'true') && steps.restore-kubeconform.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ci-cache/kubeconform
+          key: ci-cache-kubeconform-${{ steps.stamp-kubeconform.outputs.stamp }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ always() }}
+        with:
+          name: reports-chart-passes-lint-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: warn
+          overwrite: true
   container-is-verified:
     runs-on: ubuntu-26.04
     needs: ["image-is-built"]
@@ -81,21 +129,21 @@ jobs:
       # can delete a layer record mid-copy — podman then buries the real cause under a
       # four-transport probe that claims the tar matches no supported format. The retry
       # for that class lives in the pinned action, not inline (Law 2).
-      - uses: projectfile-org/actions/container-load@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+      - uses: projectfile-org/actions/container-load@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           archive: image-${{ github.run_id }}.tar
       - name: dc-pull
         if: vars.CI_SKIP_IMAGES_ARE_OK != 'true' && vars.CI_SKIP_DC_PULL != 'true'
-        run: M6E_COMPOSE_FILE=.compose/pipeline.yaml .makefile/container/scripts/compose-pull.sh
+        run: M6E_COMPOSE_FILE=.compose/ci.yaml .makefile/container/scripts/compose-pull.sh
       - name: dc-up-d
         if: vars.CI_SKIP_CONTAINER_IS_STARTED != 'true' && vars.CI_SKIP_DC_UP_D != 'true'
-        run: timeout --kill-after=10s "${M6E_COMPOSE_UP_TIMEOUT:-300}s" docker compose --project-name "$M6E_COMPOSE_PROJECT_NAME" --file .compose/pipeline.yaml up --detach --renew-anon-volumes --no-build </dev/null
+        run: timeout --kill-after=10s "${M6E_COMPOSE_UP_TIMEOUT:-300}s" docker compose --project-name "$M6E_COMPOSE_PROJECT_NAME" --file .compose/ci.yaml up --detach --renew-anon-volumes --no-build </dev/null
       - name: configuration-check
         if: vars.CI_SKIP_CONTAINER_IS_TESTED != 'true' && vars.CI_SKIP_CONFIGURATION_CHECK != 'true'
         run: .makefile/container/scripts/configuration-capture.sh --check --default-lang= es uk
       - name: container-test
         if: vars.CI_SKIP_CONTAINER_IS_TESTED != 'true' && vars.CI_SKIP_CONTAINER_TEST != 'true'
-        uses: projectfile-org/actions/container-exec@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/container-exec@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           container: ${{ env.M6E_CONTAINER_INSTANCE }}
           run: test.d
@@ -107,7 +155,7 @@ jobs:
         run: .makefile/container/scripts/compose-diagnose.sh
       - name: dc-down
         if: ${{ always() }}
-        run: docker compose --project-name "$M6E_COMPOSE_PROJECT_NAME" --file .compose/pipeline.yaml down --volumes </dev/null
+        run: docker compose --project-name "$M6E_COMPOSE_PROJECT_NAME" --file .compose/ci.yaml down --volumes </dev/null
       # Reap the run-scoped image tag AND the live stack's network. Both are unique per
       # run (the tag carries M6E_RUN_SCOPE, the network the run-scoped project name), so
       # without this the runner's docker store gains one image per run forever AND a
@@ -116,7 +164,7 @@ jobs:
       # site), so one docker-cleanup step reaps both — the imperative reaps + their
       # `inspect` guard live in the pinned action, not inline (Law 2).
       - if: ${{ always() }}
-        uses: projectfile-org/actions/docker-cleanup@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/docker-cleanup@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: f5m/i2p-reseed:${{ env.M6E_TAG }}-${{ github.run_id }}
           network: ci-f5m-i2p-reseed-${{ env.M6E_RUN_SCOPE }}-network
@@ -131,14 +179,14 @@ jobs:
           persist-credentials: false
       - name: auto-markdownlint
         if: vars.CI_SKIP_DOCUMENTATION_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_MARKDOWNLINT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_JS_TOOLS_IMAGE || format('{0}/d9t/js-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-markdownlint
       - name: auto-textlint
         if: vars.CI_SKIP_DOCUMENTATION_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_TEXTLINT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_JS_TOOLS_IMAGE || format('{0}/d9t/js-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -160,7 +208,7 @@ jobs:
           name: image-${{ github.run_id }}
       - name: syft-sbom-tar
         if: vars.CI_SKIP_IMAGE_HAS_SBOM != 'true' && vars.CI_SKIP_SYFT_SBOM_TAR != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -175,11 +223,11 @@ jobs:
           overwrite: true
   image-is-built:
     runs-on: ubuntu-26.04
-    needs: ["documentation-passes-lint", "projectfile-is-ok", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-compliant", "source-is-secure", "source-passes-lint"]
+    needs: ["chart-passes-lint", "documentation-passes-lint", "projectfile-is-ok", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-compliant", "source-is-secure", "source-passes-lint"]
     permissions:
       actions: write
       contents: read
-    if: ${{ !cancelled() && needs.documentation-passes-lint.result == 'success' && needs.projectfile-is-ok.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && (needs.signing-is-ready.result == 'success' || (needs.signing-is-ready.result == 'skipped' && !((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')))) && needs.source-is-compliant.result == 'success' && needs.source-is-secure.result == 'success' && needs.source-passes-lint.result == 'success' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)) }}
+    if: ${{ !cancelled() && needs.chart-passes-lint.result == 'success' && needs.documentation-passes-lint.result == 'success' && needs.projectfile-is-ok.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && (needs.signing-is-ready.result == 'success' || (needs.signing-is-ready.result == 'skipped' && !((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')))) && needs.source-is-compliant.result == 'success' && needs.source-is-secure.result == 'success' && needs.source-passes-lint.result == 'success' && ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)) }}
     concurrency:
       group: build-${{ github.repository }}-${{ toJSON(matrix) }}
       cancel-in-progress: false
@@ -215,7 +263,7 @@ jobs:
         run: docker buildx create --name ci --driver docker-container --use
       - name: container-build
         if: vars.CI_SKIP_IMAGE_IS_BUILT != 'true' && vars.CI_SKIP_CONTAINER_BUILD != 'true'
-        uses: projectfile-org/actions/container-build/buildx@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/container-build/buildx@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           artifact-name: image-${{ github.run_id }}
           image: f5m/i2p-reseed:${{ env.M6E_TAG }}-${{ github.run_id }}
@@ -244,13 +292,65 @@ jobs:
           pf-cli-image: ${{ vars.PF_CLI_IMAGE || format('{0}/cli:{1}', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/projectfile-org', env.M6E_TAG) }}
           mount-cache-key: ci-cache-mounts-
           mount-cache-restore-keys: ci-cache-mounts-
+  image-is-clean:
+    runs-on: ubuntu-26.04
+    needs: ["image-is-built", "release-tag"]
+    if: ${{ !cancelled() && needs.image-is-built.result == 'success' && needs.release-tag.result == 'success' && (needs.release-tag.outputs.tag != '') }}
+    env:
+      M6E_IMAGE_ARCHIVE: image-${{ github.run_id }}.tar
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        if: vars.CI_SKIP_IMAGE_IS_BUILT != 'true' && vars.CI_SKIP_CONTAINER_BUILD != 'true'
+        with:
+          name: image-${{ github.run_id }}
+      - name: stamp clamav-db
+        id: stamp-clamav-db
+        if: vars.CI_SKIP_IMAGE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
+        run: echo "stamp=$(( $(date -u +%s) / 28800 ))" >> "$GITHUB_OUTPUT"
+      - name: restore clamav-db
+        id: restore-clamav-db
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: vars.CI_SKIP_IMAGE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
+        with:
+          path: ${{ runner.temp }}/ci-cache/clamav-db
+          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
+          restore-keys: |
+            ci-cache-clamav-db-
+      - name: clamav-scan-tar
+        if: vars.CI_SKIP_IMAGE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
+        with:
+          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
+          version: ${{ env.M6E_TAG }}
+          run: auto-clamav tar
+          env: |-
+            M6E_IMAGE_ARCHIVE=image-${{ github.run_id }}.tar
+            M6E_SHARED_CACHE=N
+          mounts: ${{ runner.temp }}/ci-cache/clamav-db:/app/.cache/clamav:rw
+      - name: save clamav-db
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: (vars.CI_SKIP_IMAGE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true') && steps.restore-clamav-db.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ci-cache/clamav-db
+          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ always() }}
+        with:
+          name: reports-image-is-clean-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: warn
+          overwrite: true
   image-is-published:
     runs-on: ubuntu-26.04
-    needs: ["container-is-verified", "documentation-passes-lint", "image-has-sbom", "image-is-built", "image-is-secure", "projectfile-is-ok", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-compliant", "source-is-secure", "source-passes-lint"]
+    needs: ["chart-passes-lint", "container-is-verified", "documentation-passes-lint", "image-has-sbom", "image-is-built", "image-is-clean", "image-is-secure", "projectfile-is-ok", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-clean", "source-is-compliant", "source-is-secure", "source-passes-lint"]
     permissions:
       contents: read
       packages: write
-    if: ${{ !cancelled() && needs.container-is-verified.result == 'success' && needs.documentation-passes-lint.result == 'success' && (needs.image-has-sbom.result == 'success' || (needs.image-has-sbom.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.image-is-built.result == 'success' && needs.image-is-secure.result == 'success' && needs.projectfile-is-ok.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && needs.signing-is-ready.result == 'success' && needs.source-is-compliant.result == 'success' && needs.source-is-secure.result == 'success' && needs.source-passes-lint.result == 'success' && ((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')) }}
+    if: ${{ !cancelled() && needs.chart-passes-lint.result == 'success' && needs.container-is-verified.result == 'success' && needs.documentation-passes-lint.result == 'success' && (needs.image-has-sbom.result == 'success' || (needs.image-has-sbom.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.image-is-built.result == 'success' && (needs.image-is-clean.result == 'success' || (needs.image-is-clean.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.image-is-secure.result == 'success' && needs.projectfile-is-ok.result == 'success' && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && needs.signing-is-ready.result == 'success' && (needs.source-is-clean.result == 'success' || (needs.source-is-clean.result == 'skipped' && !(needs.release-tag.outputs.tag != ''))) && needs.source-is-compliant.result == 'success' && needs.source-is-secure.result == 'success' && needs.source-passes-lint.result == 'success' && ((startsWith(github.ref, 'refs/heads/')) || (needs.release-tag.outputs.tag != '')) }}
     strategy:
       matrix:
         M6E_PUBLISH_SINK: ["ghcr"]
@@ -280,7 +380,7 @@ jobs:
       - name: oci-push
         # The cell's run-time override gate, on the STEP because a job `if:` may not read the matrix context
         if: (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_PUBLISHED != 'true' && vars.CI_SKIP_OCI_PUSH != 'true'
-        uses: projectfile-org/actions/oci-push@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/oci-push@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           artifact-name: image-${{ github.run_id }}
           image: f5m/i2p-reseed:${{ env.M6E_TAG }}-${{ github.run_id }}
@@ -314,13 +414,13 @@ jobs:
           sink: ${{ matrix.M6E_PUBLISH_SINK }}
       - name: cosign-key-file-attest
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_ATTESTED != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_ATTEST != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-key-file-sign
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_SIGNED != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_SIGN != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-sbom-attest
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_ATTESTED != 'true' && vars.CI_SKIP_COSIGN_SBOM_ATTEST != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -329,7 +429,7 @@ jobs:
             COSIGN_PASSWORD=${{ secrets.COSIGN_PASSWORD }}
       - name: cosign-sign
         if: (needs.release-tag.outputs.tag != '') && (vars.CI_ONLY_M6E_PUBLISH_SINK == '' || contains(format(',{0},', vars.CI_ONLY_M6E_PUBLISH_SINK), format(',{0},', matrix.M6E_PUBLISH_SINK))) && vars.CI_SKIP_IMAGE_IS_SIGNED != 'true' && vars.CI_SKIP_COSIGN_SIGN != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -352,36 +452,6 @@ jobs:
         if: vars.CI_SKIP_IMAGE_IS_BUILT != 'true' && vars.CI_SKIP_CONTAINER_BUILD != 'true'
         with:
           name: image-${{ github.run_id }}
-      - name: stamp clamav-db
-        id: stamp-clamav-db
-        if: vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
-        run: echo "stamp=$(( $(date -u +%s) / 28800 ))" >> "$GITHUB_OUTPUT"
-      - name: restore clamav-db
-        id: restore-clamav-db
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
-        with:
-          path: ${{ runner.temp }}/ci-cache/clamav-db
-          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
-          restore-keys: |
-            ci-cache-clamav-db-
-      - name: clamav-scan-tar
-        if: vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
-        with:
-          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
-          version: ${{ env.M6E_TAG }}
-          run: auto-clamav tar
-          env: |-
-            M6E_IMAGE_ARCHIVE=image-${{ github.run_id }}.tar
-            M6E_SHARED_CACHE=N
-          mounts: ${{ runner.temp }}/ci-cache/clamav-db:/app/.cache/clamav:rw
-      - name: save clamav-db
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: (vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_TAR != 'true') && steps.restore-clamav-db.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/ci-cache/clamav-db
-          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
       - name: stamp grype-db
         id: stamp-grype-db
         if: (!cancelled()) && vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_TAR != 'true'
@@ -397,7 +467,7 @@ jobs:
             ci-cache-grype-db-
       - name: grype-scan-tar
         if: (!cancelled()) && vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_TAR != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -428,7 +498,7 @@ jobs:
             ci-cache-trivy-db-
       - name: trivy-scan-tar
         if: (!cancelled()) && vars.CI_SKIP_IMAGE_IS_SECURE != 'true' && vars.CI_SKIP_TRIVY_SCAN_TAR != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -463,7 +533,7 @@ jobs:
           persist-credentials: false
       - name: pf-bridge-check
         if: vars.CI_SKIP_PROJECTFILE_IS_OK != 'true' && vars.CI_SKIP_PF_BRIDGE_CHECK != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.PF_BRIDGE_IMAGE || format('{0}/bridge', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/projectfile-org') }}
           version: ${{ env.M6E_TAG }}
@@ -479,25 +549,27 @@ jobs:
           persist-credentials: false
       - name: pf-validate
         if: vars.CI_SKIP_PROJECTFILE_IS_VALID != 'true' && vars.CI_SKIP_PF_VALIDATE != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.PF_CLI_IMAGE || format('{0}/cli', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/projectfile-org') }}
           version: ${{ env.M6E_TAG }}
           run: pf-cli validate
   published:
     runs-on: ubuntu-26.04
-    needs: ["container-is-verified", "documentation-passes-lint", "image-has-sbom", "image-is-built", "image-is-published", "image-is-secure", "projectfile-is-ok", "projectfile-is-valid", "release-is-published", "release-notes-are-published", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-compliant", "source-is-secure", "source-passes-lint"]
+    needs: ["chart-passes-lint", "container-is-verified", "documentation-passes-lint", "image-has-sbom", "image-is-built", "image-is-clean", "image-is-published", "image-is-secure", "projectfile-is-ok", "projectfile-is-valid", "release-is-published", "release-notes-are-published", "release-tag", "runner-is-ready", "signing-is-ready", "source-is-clean", "source-is-compliant", "source-is-secure", "source-passes-lint"]
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     steps:
       - name: published verdict
-        uses: projectfile-org/actions/event@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/event@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           goal: published
           needs: |-
+            chart-passes-lint=${{ needs.chart-passes-lint.result }}
             container-is-verified=${{ needs.container-is-verified.result }}
             documentation-passes-lint=${{ needs.documentation-passes-lint.result }}
             image-has-sbom=${{ needs.image-has-sbom.result }}
             image-is-built=${{ needs.image-is-built.result }}
+            image-is-clean=${{ needs.image-is-clean.result }}
             image-is-published=${{ needs.image-is-published.result }}
             image-is-secure=${{ needs.image-is-secure.result }}
             projectfile-is-ok=${{ needs.projectfile-is-ok.result }}
@@ -507,6 +579,7 @@ jobs:
             release-tag=${{ needs.release-tag.result }}
             runner-is-ready=${{ needs.runner-is-ready.result }}
             signing-is-ready=${{ needs.signing-is-ready.result }}
+            source-is-clean=${{ needs.source-is-clean.result }}
             source-is-compliant=${{ needs.source-is-compliant.result }}
             source-is-secure=${{ needs.source-is-secure.result }}
             source-passes-lint=${{ needs.source-passes-lint.result }}
@@ -531,7 +604,7 @@ jobs:
           name: image-${{ github.run_id }}
       - name: gh-release
         if: vars.CI_SKIP_RELEASE_IS_PUBLISHED != 'true' && vars.CI_SKIP_GH_RELEASE != 'true'
-        uses: projectfile-org/actions/gh-release@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/gh-release@711f437b2371ba86da564452390b7e885c2d788a # v1
   release-notes-are-published:
     runs-on: ubuntu-26.04
     needs: ["release-is-published", "release-tag"]
@@ -548,7 +621,7 @@ jobs:
           persist-credentials: false
       - name: release-notes-gha
         if: vars.CI_SKIP_RELEASE_NOTES_ARE_PUBLISHED != 'true' && vars.CI_SKIP_RELEASE_NOTES_GHA != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.PF_BRIDGE_IMAGE || format('{0}/bridge', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/projectfile-org') }}
           version: ${{ env.M6E_TAG }}
@@ -590,27 +663,27 @@ jobs:
           persist-credentials: false
       - name: disk-preflight
         if: vars.CI_SKIP_RUNNER_IS_READY != 'true' && vars.CI_SKIP_DISK_PREFLIGHT != 'true'
-        uses: projectfile-org/actions/preflight@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/preflight@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           check: disk
           env: |-
             PREFLIGHT_MIN_FREE_GIB=10
       - name: hosts-preflight
         if: vars.CI_SKIP_RUNNER_IS_READY != 'true' && vars.CI_SKIP_HOSTS_PREFLIGHT != 'true'
-        uses: projectfile-org/actions/preflight@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/preflight@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           check: hosts
           env: |-
             PREFLIGHT_HOSTS=${{ vars.M6E_APT_CACHE_HOST }}:${{ vars.M6E_APT_CACHE_PORT }}:3142 ${{ vars.M6E_NEAR_CACHE_HOST }}:${{ vars.M6E_NEAR_CACHE_PORT }}:443
       - name: images-preflight
         if: vars.CI_SKIP_RUNNER_IS_READY != 'true' && vars.CI_SKIP_IMAGES_PREFLIGHT != 'true'
-        uses: projectfile-org/actions/preflight@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/preflight@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           check: images
           images: |-
             ${{ vars.B19_GO_BASE_IMAGE || format('{0}/b19/go:{1}', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho', env.M6E_TAG) }} - - -
             ${{ vars.B19_UBUNTU_BASE_IMAGE || format('{0}/b19/ubuntu:{1}{2}', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho', vars.M6E_BASE_IMAGE_VARIANT_PREFIX, vars.B19_UBUNTU_SERIES || 'resolute') }} - - -
-            ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }} ${{ env.M6E_TAG }} auto-cosign,auto-grype,auto-syft,auto-trivy -
+            ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }} ${{ env.M6E_TAG }} auto-cosign,auto-grype,auto-helm-lint,auto-syft,auto-trivy -
             ${{ vars.D9T_JS_TOOLS_IMAGE || format('{0}/d9t/js-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }} ${{ env.M6E_TAG }} auto-jsonlint,auto-markdownlint,auto-textlint -
             ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }} ${{ env.M6E_TAG }} auto-clamav,auto-i18n,auto-shellcheck -
             ${{ vars.D9T_PYTHON_TOOLS_IMAGE || format('{0}/d9t/python-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }} ${{ env.M6E_TAG }} auto-yamllint,reuse -
@@ -635,16 +708,61 @@ jobs:
           persist-credentials: false
       - name: cosign-key-file-preflight
         if: vars.CI_SKIP_SIGNING_IS_READY != 'true' && vars.CI_SKIP_COSIGN_KEY_FILE_PREFLIGHT != 'true'
-        run: .makefile/b19/scripts/cosign-key-file.sh
+        run: .makefile/core/scripts/cosign-key-file.sh
       - name: cosign-preflight
         if: vars.CI_SKIP_SIGNING_IS_READY != 'true' && vars.CI_SKIP_COSIGN_PREFLIGHT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-cosign preflight
           env: |-
             COSIGN_PASSWORD=${{ secrets.COSIGN_PASSWORD }}
+  source-is-clean:
+    runs-on: ubuntu-26.04
+    needs: ["release-tag", "runner-is-ready", "signing-is-ready"]
+    if: ${{ !cancelled() && needs.release-tag.result == 'success' && needs.runner-is-ready.result == 'success' && needs.signing-is-ready.result == 'success' && (needs.release-tag.outputs.tag != '') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: stamp clamav-db
+        id: stamp-clamav-db
+        if: vars.CI_SKIP_SOURCE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
+        run: echo "stamp=$(( $(date -u +%s) / 28800 ))" >> "$GITHUB_OUTPUT"
+      - name: restore clamav-db
+        id: restore-clamav-db
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: vars.CI_SKIP_SOURCE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
+        with:
+          path: ${{ runner.temp }}/ci-cache/clamav-db
+          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
+          restore-keys: |
+            ci-cache-clamav-db-
+      - name: clamav-scan-source
+        if: vars.CI_SKIP_SOURCE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
+        with:
+          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
+          version: ${{ env.M6E_TAG }}
+          run: auto-clamav fs
+          env: |-
+            M6E_SHARED_CACHE=N
+          mounts: ${{ runner.temp }}/ci-cache/clamav-db:/app/.cache/clamav:rw
+      - name: save clamav-db
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: (vars.CI_SKIP_SOURCE_IS_CLEAN != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true') && steps.restore-clamav-db.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ci-cache/clamav-db
+          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: ${{ always() }}
+        with:
+          name: reports-source-is-clean-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: warn
+          overwrite: true
   source-is-compliant:
     runs-on: ubuntu-26.04
     needs: ["release-tag", "runner-is-ready", "signing-is-ready"]
@@ -656,14 +774,14 @@ jobs:
           persist-credentials: false
       - name: i18n-check
         if: vars.CI_SKIP_SOURCE_IS_COMPLIANT != 'true' && vars.CI_SKIP_I18N_CHECK != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-i18n check
       - name: reuse-lint
         if: vars.CI_SKIP_SOURCE_IS_COMPLIANT != 'true' && vars.CI_SKIP_REUSE_LINT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_PYTHON_TOOLS_IMAGE || format('{0}/d9t/python-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -679,35 +797,6 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: stamp clamav-db
-        id: stamp-clamav-db
-        if: vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
-        run: echo "stamp=$(( $(date -u +%s) / 28800 ))" >> "$GITHUB_OUTPUT"
-      - name: restore clamav-db
-        id: restore-clamav-db
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
-        with:
-          path: ${{ runner.temp }}/ci-cache/clamav-db
-          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
-          restore-keys: |
-            ci-cache-clamav-db-
-      - name: clamav-scan-source
-        if: vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
-        with:
-          image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
-          version: ${{ env.M6E_TAG }}
-          run: auto-clamav fs
-          env: |-
-            M6E_SHARED_CACHE=N
-          mounts: ${{ runner.temp }}/ci-cache/clamav-db:/app/.cache/clamav:rw
-      - name: save clamav-db
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: (vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_CLAMAV_SCAN_SOURCE != 'true') && steps.restore-clamav-db.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/ci-cache/clamav-db
-          key: ci-cache-clamav-db-${{ steps.stamp-clamav-db.outputs.stamp }}
       - name: stamp grype-db
         id: stamp-grype-db
         if: (!cancelled()) && vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_SOURCE != 'true'
@@ -723,7 +812,7 @@ jobs:
             ci-cache-grype-db-
       - name: grype-scan-source
         if: (!cancelled()) && vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_GRYPE_SCAN_SOURCE != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -753,7 +842,7 @@ jobs:
             ci-cache-trivy-db-
       - name: trivy-scan-source
         if: (!cancelled()) && vars.CI_SKIP_SOURCE_IS_SECURE != 'true' && vars.CI_SKIP_TRIVY_SCAN_SOURCE != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_GO_TOOLS_IMAGE || format('{0}/d9t/go-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -787,35 +876,35 @@ jobs:
           persist-credentials: false
       - name: auto-cffr-validate
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_CFFR_VALIDATE != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_R_TOOLS_IMAGE || format('{0}/d9t/r-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-cffr-validate
       - name: auto-jsonlint
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_JSONLINT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_JS_TOOLS_IMAGE || format('{0}/d9t/js-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-jsonlint
       - name: auto-shellcheck
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_SHELLCHECK != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_MISC_TOOLS_IMAGE || format('{0}/d9t/misc-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-shellcheck
       - name: auto-yamllint
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_YAMLLINT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_PYTHON_TOOLS_IMAGE || format('{0}/d9t/python-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
           run: auto-yamllint
       - name: auto-zizmor-github
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_AUTO_ZIZMOR_GITHUB != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.D9T_RUST_TOOLS_IMAGE || format('{0}/d9t/rust-tools', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
@@ -825,7 +914,7 @@ jobs:
         run: .makefile/container/scripts/compose-config.sh
       - name: compose-example-check
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_COMPOSE_EXAMPLE_CHECK != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.DOCKER_CLI_IMAGE || 'docker' }}
           version: 29.8.1-cli
@@ -834,6 +923,9 @@ jobs:
       - name: configuration-names-check
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_CONFIGURATION_NAMES_CHECK != 'true'
         run: .makefile/container/scripts/configuration-capture.sh --names --default-lang= es uk
+      - name: dockerfile-cache-ids
+        if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_DOCKERFILE_CACHE_IDS != 'true'
+        run: .makefile/container/scripts/dockerfile-cache-ids.sh
       - name: dockerfile-parse-buildah
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_DOCKERFILE_PARSE_BUILDAH != 'true'
         run: .makefile/container/scripts/dockerfile-parse.sh buildah
@@ -842,7 +934,7 @@ jobs:
         run: .makefile/container/scripts/dockerfile-parse.sh docker
       - name: hadolint
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_HADOLINT != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.HADOLINT_IMAGE || 'hadolint/hadolint' }}
           version: v2.15.1
@@ -850,7 +942,7 @@ jobs:
           run: hadolint Dockerfile
       - name: ignorelint-check
         if: vars.CI_SKIP_SOURCE_PASSES_LINT != 'true' && vars.CI_SKIP_IGNORELINT_CHECK != 'true'
-        uses: projectfile-org/actions/run-tool@e66aa32ef07dc2e4a8e18dfdc92fa49e0f71baea # v1
+        uses: projectfile-org/actions/run-tool@711f437b2371ba86da564452390b7e885c2d788a # v1
         with:
           image: ${{ vars.IGNORELINT_IMAGE || format('{0}/ignorelint', vars.SOURCE_DOCKER_REGISTRY || 'ghcr.io/damian-buho') }}
           version: ${{ env.M6E_TAG }}
