@@ -10,8 +10,8 @@ apiVersion: v2
 name: i2p-reseed
 description: I2P reseed server
 type: application
-version: 0.8.4
-appVersion: 0.8.4
+version: 0.9.0
+appVersion: 0.9.0
 kubeVersion: '>=1.30.0-0'
 sources:
   - https://github.com/damian-buho/f5m-i2p-reseed
@@ -31,5 +31,5 @@ dependencies:
 annotations:
   artifacthub.io/images: |
     - name: i2p-reseed
-      image: docker.io/damianbuho/f5m-i2p-reseed:0.8.4
+      image: docker.io/damianbuho/f5m-i2p-reseed:0.9.0
   artifacthub.io/license: MIT

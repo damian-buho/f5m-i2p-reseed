@@ -13,7 +13,7 @@ projectfile:
     # primary ref of org.projectfile.sinks
     repository: docker.io/damianbuho/f5m-i2p-reseed
     # identity.version
-    tag: 0.8.4
+    tag: 0.9.0
     digest: ""
   # org.projectfile.deploy.default.reseed.shape
   shape: singleton
