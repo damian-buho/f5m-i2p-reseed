@@ -124,6 +124,10 @@ org:
               at: ${domain}
           needs:
             netdb: {is: i2p-netdb, at: /app/.i2p/netDb}
+      ci:
+        reseed:
+          env:
+            F5M_I2P_RESEED_SIGNER: admin@example.com
       dev:
         reseed:
           env:
