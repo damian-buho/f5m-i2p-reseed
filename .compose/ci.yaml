@@ -42,6 +42,8 @@ services:
       i2p:
         condition: service_healthy
     environment:
+      # org.projectfile.deploy.ci.reseed.env.F5M_I2P_RESEED_RATELIMIT
+      F5M_I2P_RESEED_RATELIMIT: "3600"
       # org.projectfile.deploy.ci.reseed.env.F5M_I2P_RESEED_SIGNER
       F5M_I2P_RESEED_SIGNER: "admin@example.com"
       # org.projectfile.bridge.compose.ci.environment
