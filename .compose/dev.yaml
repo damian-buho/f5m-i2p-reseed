@@ -113,6 +113,8 @@ services:
       # org.projectfile.bridge.compose.dev.environment
       B19_VERBOSITY: "debug"
     volumes:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+      - i2p-eepsites:/app/data
       # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
       - i2p-router:/app/.i2p
       # share netdb
@@ -131,6 +133,13 @@ volumes:
     name: ${M6E_DEV_VOLUME_PREFIX}-reseed-keys
     labels:
       # org.projectfile.deploy.default.reseed.keeps.keys
+      org.projectfile.deploy.worth: "irreplaceable"
+  # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+  i2p-eepsites:
+    # org.projectfile.bridge.compose.dev.volume-prefix
+    name: ${M6E_DEV_VOLUME_PREFIX}-i2p-eepsites
+    labels:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
       org.projectfile.deploy.worth: "irreplaceable"
   # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
   i2p-router:

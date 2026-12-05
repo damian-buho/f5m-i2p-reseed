@@ -81,6 +81,8 @@ services:
           # size medium ← org.projectfile.images.F5M_I2P_IMAGE.unit.size
           memory: 2g
     volumes:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+      - i2p-eepsites:/app/data
       # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
       - i2p-router:/app/.i2p
       # share netdb
@@ -95,6 +97,11 @@ volumes:
   reseed-keys:
     labels:
       # org.projectfile.deploy.default.reseed.keeps.keys
+      org.projectfile.deploy.worth: "irreplaceable"
+  # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+  i2p-eepsites:
+    labels:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
       org.projectfile.deploy.worth: "irreplaceable"
   # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
   i2p-router:
