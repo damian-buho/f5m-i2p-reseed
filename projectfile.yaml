@@ -126,6 +126,7 @@ org:
             netdb: {is: i2p-netdb, at: /app/.i2p/netDb}
       ci:
         reseed:
+          needs: null
           env:
             F5M_I2P_RESEED_SIGNER: admin@example.com
             F5M_I2P_RESEED_RATELIMIT: "3600"
