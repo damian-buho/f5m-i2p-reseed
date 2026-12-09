@@ -8,6 +8,12 @@
 
 projectfile:
   env:
+    # org.projectfile.deploy.ci.reseed.env.B19_TEST_TIMEOUT
+    - name: B19_TEST_TIMEOUT
+      value: "900"
+    # org.projectfile.deploy.ci.reseed.env.F5M_I2P_RESEED_NUM_RI
+    - name: F5M_I2P_RESEED_NUM_RI
+      value: "16"
     # org.projectfile.deploy.ci.reseed.env.F5M_I2P_RESEED_RATELIMIT
     - name: F5M_I2P_RESEED_RATELIMIT
       value: "3600"

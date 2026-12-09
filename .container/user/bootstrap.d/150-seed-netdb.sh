@@ -55,6 +55,22 @@ set -o pipefail
   HAVE=$(count_valid)
   b19-log info "RESEED" "$(_p "netDb at %s: have %s valid routerInfos, need %s (numRi %s)" "${NETDB_DIR}" "${HAVE}" "${NEED}" "${NUM_RI}")"
 
+  # A read-only netDb belongs to a sibling router: wait for it to fill, the SU3 cache is built once per interval
+  if b19-is-immutable "${NETDB_DIR}"; then
+    WAIT_DEADLINE=$(( SECONDS + F5M_I2P_RESEED_NETDB_WAIT ))
+    while [ "${HAVE}" -lt "${NEED}" ] && [ "${SECONDS}" -lt "${WAIT_DEADLINE}" ]; do
+      b19-log info "RESEED" "$(_p "Waiting for the router to fill netDb at %s: %s/%s routerInfos, %ss left" "${NETDB_DIR}" "${HAVE}" "${NEED}" "$(( WAIT_DEADLINE - SECONDS ))")"
+      sleep 5
+      HAVE=$(count_valid)
+    done
+    if [ "${HAVE}" -ge "${NEED}" ]; then
+      b19-log good "RESEED" "$(_p "Router netDb ready at %s: %s/%s routerInfos" "${NETDB_DIR}" "${HAVE}" "${NEED}")"
+    else
+      b19-log warn "RESEED" "$(_p "Router netDb at %s still has %s/%s routerInfos after %ss, starting anyway" "${NETDB_DIR}" "${HAVE}" "${NEED}" "${F5M_I2P_RESEED_NETDB_WAIT}")"
+    fi
+    exit 0
+  fi
+
   if [ "${HAVE}" -ge "${NEED}" ]; then
     b19-log good "RESEED" "$(_p "netDb already populated (%s/%s) — skipping seed" "${HAVE}" "${NEED}")"
     exit 0

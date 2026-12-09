@@ -129,6 +129,8 @@ org:
           env:
             F5M_I2P_RESEED_SIGNER: admin@example.com
             F5M_I2P_RESEED_RATELIMIT: "3600"
+            F5M_I2P_RESEED_NUM_RI: "16"
+            B19_TEST_TIMEOUT: "900"
       dev:
         reseed:
           env:

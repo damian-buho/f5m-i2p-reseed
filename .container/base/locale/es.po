@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: i2p-reseed development\n"
 "Report-Msgid-Bugs-To: https://github.com/damian-buho/f5m-i2p-reseed/issues\n"
-"POT-Creation-Date: 2026-11-27 22:26+0000\n"
+"POT-Creation-Date: 2026-12-09 23:06+0000\n"
 "PO-Revision-Date: 2026-08-22 19:13+0000\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
@@ -150,27 +150,40 @@ msgstr ""
 msgid "netDb at %s: have %s valid routerInfos, need %s (numRi %s)"
 msgstr "netDb en %s: hay %s routerInfos válidos, se necesitan %s (numRi %s)"
 
-#: .container/user/bootstrap.d/150-seed-netdb.sh:59
+#: .container/user/bootstrap.d/150-seed-netdb.sh:62
+msgid "Waiting for the router to fill netDb at %s: %s/%s routerInfos, %ss left"
+msgstr "Esperando a que el router llene netDb en %s: %s/%s routerInfos, quedan %ss"
+
+#: .container/user/bootstrap.d/150-seed-netdb.sh:67
+msgid "Router netDb ready at %s: %s/%s routerInfos"
+msgstr "netDb del router listo en %s: %s/%s routerInfos"
+
+#: .container/user/bootstrap.d/150-seed-netdb.sh:69
+msgid ""
+"Router netDb at %s still has %s/%s routerInfos after %ss, starting anyway"
+msgstr "netDb del router en %s aún tiene %s/%s routerInfos tras %ss, se inicia de todos modos"
+
+#: .container/user/bootstrap.d/150-seed-netdb.sh:75
 msgid "netDb already populated (%s/%s) — skipping seed"
 msgstr "netDb ya poblado (%s/%s) — se omite la siembra"
 
-#: .container/user/bootstrap.d/150-seed-netdb.sh:68
+#: .container/user/bootstrap.d/150-seed-netdb.sh:84
 msgid "Seeding netDb with %s synthetic routerInfos via reseed-fixture"
 msgstr "Sembrando netDb con %s routerInfos sintéticos mediante reseed-fixture"
 
-#: .container/user/bootstrap.d/150-seed-netdb.sh:74
+#: .container/user/bootstrap.d/150-seed-netdb.sh:90
 msgid "netDb populated while waiting for lock (%s/%s)"
 msgstr "netDb poblado mientras se esperaba el bloqueo (%s/%s)"
 
-#: .container/user/bootstrap.d/150-seed-netdb.sh:80
+#: .container/user/bootstrap.d/150-seed-netdb.sh:96
 msgid "reseed-fixture failed with %s"
 msgstr "reseed-fixture falló con %s"
 
-#: .container/user/bootstrap.d/150-seed-netdb.sh:87
+#: .container/user/bootstrap.d/150-seed-netdb.sh:103
 msgid "netDb seeded: %s valid routerInfos at %s"
 msgstr "netDb sembrado: %s routerInfos válidos en %s"
 
-#: .container/user/bootstrap.d/150-seed-netdb.sh:91
+#: .container/user/bootstrap.d/150-seed-netdb.sh:107
 msgid ""
 "reseed-fixture not found, skipping synthetic netDb seed — healthcheck may "
 "fail on empty netDb"

@@ -67,6 +67,7 @@ ENV DEBUG_I2P="warn"                                        \
     WARNFAIL_I2P=""                                         \
     F5M_I2P_RESEED_SIGNER=""                                \
     F5M_I2P_RESEED_NETDB="${B19_HOME}/.i2p/netDb"           \
+    F5M_I2P_RESEED_NETDB_WAIT="600"                         \
     F5M_I2P_RESEED_KEYS_DIR="${XDG_DATA_HOME}/keys"         \
     F5M_I2P_RESEED_IP="0.0.0.0"                             \
     F5M_I2P_RESEED_PORT="8080"                              \
