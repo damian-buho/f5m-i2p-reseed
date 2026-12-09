@@ -37,6 +37,10 @@ services:
       test: ["CMD", "healthcheck.d"]
     # org.projectfile.health.stop-timeout plus 10s
     stop_grace_period: 30s
+    depends_on:
+      # org.projectfile.deploy.default.reseed.needs.netdb
+      i2p:
+        condition: service_healthy
     environment:
       # org.projectfile.deploy.ci.reseed.env.F5M_I2P_RESEED_RATELIMIT
       F5M_I2P_RESEED_RATELIMIT: "3600"
@@ -49,11 +53,65 @@ services:
     volumes:
       # org.projectfile.deploy.default.reseed.keeps.keys
       - reseed-keys:/app/data
+      # org.projectfile.deploy.default.reseed.needs.netdb.at
+      - i2p-netdb:/app/.i2p/netDb:ro
+  i2p:
+    # me.dbuho.f5m/i2p ← org.projectfile.bridge.compose.ci.providers.i2p-netdb
+    image: ${F5M_I2P_IMAGE}
+    # org.projectfile.bridge.compose.ci.container-name
+    container_name: ${M6E_CONTAINER_INSTANCE}-i2p
+    # shape singleton ← org.projectfile.images.F5M_I2P_IMAGE.unit.shape
+    restart: "unless-stopped"
+    # secure default
+    read_only: true
+    # secure default
+    cap_drop: [ALL]
+    # secure default
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      # a quarter of the memory, size large ← org.projectfile.bridge.compose.ci.size
+      - /tmp:size=1g
+      # an eighth of the memory, size large ← org.projectfile.bridge.compose.ci.size
+      - /run/b19:size=512m
+    deploy:
+      resources:
+        limits:
+          # size large ← org.projectfile.bridge.compose.ci.size
+          cpus: "2.0"
+          # size large ← org.projectfile.bridge.compose.ci.size
+          memory: 4g
+    environment:
+      # org.projectfile.bridge.compose.ci.environment
+      LANG:
+      # org.projectfile.bridge.compose.ci.environment
+      TZ:
+    volumes:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+      - i2p-eepsites:/app/data
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
+      - i2p-router:/app/.i2p
+      # share netdb
+      - i2p-netdb:/app/.i2p/netDb
 volumes:
+  # org.projectfile.deploy.ci.reseed.needs.netdb.at
+  i2p-netdb:
+    labels:
+      # org.projectfile.deploy.ci.reseed.needs.netdb.at
+      org.projectfile.deploy.worth: "rebuildable"
   # org.projectfile.deploy.default.reseed.keeps.keys
   reseed-keys:
     labels:
       # org.projectfile.deploy.default.reseed.keeps.keys
+      org.projectfile.deploy.worth: "irreplaceable"
+  # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+  i2p-eepsites:
+    labels:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.eepsites
+      org.projectfile.deploy.worth: "irreplaceable"
+  # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
+  i2p-router:
+    labels:
+      # org.projectfile.images.F5M_I2P_IMAGE.unit.keeps.router
       org.projectfile.deploy.worth: "irreplaceable"
 networks:
   default:
